@@ -43,6 +43,10 @@ const ICONOS = {
   tool: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+  pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+  play: '<path d="M6 4l14 8-14 8z"/>',
+  skip: '<path d="M5 4l10 8-10 8z"/><path d="M19 5v14"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/>',
   dollar: '<path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
   wa: '<path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/>',
 };
@@ -63,6 +67,7 @@ const KPI_ESTILO = {
   'Días sin comprar': ['clock', '#D69E2E'], 'Prob. de compra en 30 días': ['pulse', '#00A0D2'],
   'Vencidas': ['clock', '#C2364A'], 'Próximas': ['calendar', '#D69E2E'], 'Vigentes': ['check', '#48308A'],
   'Renovación vencida': ['clock', '#C2364A'], 'Cliente valioso en riesgo': ['star', '#D69E2E'], 'Renovación próxima': ['calendar', '#2571B4'],
+  'En cola': ['inbox', '#2571B4'], 'Enviados (30 días)': ['check', '#48308A'], 'Fallidos (30 días)': ['alert', '#C2364A'], 'Saltados o pausados': ['pause', '#D69E2E'],
   'Reactivación': ['refresh', '#00A0D2'], 'Próximo envío': ['send', '#48308A'], 'Modo': ['check', '#D69E2E'], 'Clientes con correo': ['mail', '#2571B4'], 'Correos enviados': ['send', '#48308A'], 'Renovaciones por cerrar': ['refresh', '#2571B4'], 'Clientes para hoy': ['phone', '#48308A'], 'Valor en juego': ['money', '#48308A'],
   'Total en pesos': ['money', '#48308A'], 'Filas con problemas': ['alert', '#C2364A'], 'Archivos subidos': ['file', '#2571B4'],
   'Clientes válidos': ['users', '#48308A'], 'Ventas válidas': ['receipt', '#48308A'], 'Productos válidos': ['box', '#2571B4'], 'Días de TRM': ['dollar', '#00A0D2'], 'Instalaciones válidas': ['box', '#5F799E'], 'Ventas en dólares': ['dollar', '#2571B4'], 'Ventas del periodo': ['receipt', '#48308A'], 'TRM promedio aplicada': ['pulse', '#00A0D2'],
@@ -81,19 +86,27 @@ let cache = {};
 // ------------------------------------------------------------------ utilidades
 // VERSIÓN DE DEMOSTRACIÓN (Netlify): lee respuestas ya calculadas en /datos. No guarda ni envía nada.
 const AVISO_DEMO = 'Versión de demostración: aquí no se guarda ni se envía nada. Funciona completo en el tablero instalado en el computador.';
+window.confirm = () => true;
 function rutaDemo(ruta) {
   const u = new URL(ruta, location.origin), p = u.pathname.replace(/^\/api\//, ''), q = u.searchParams;
   if (p === 'llamada-del-dia') return 'datos/llamada/' + (parseInt(q.get('desde'), 10) || 0) + '.json';
   if (p.startsWith('clientes/')) return 'datos/clientes/' + encodeURIComponent(decodeURIComponent(p.slice(9)).toUpperCase()) + '.json';
   return 'datos/' + p.replace(/\//g, '-') + '.json';
 }
+// La bandeja de envíos se calculó un día fijo: se corre por semanas completas para que siempre muestre los próximos días.
+function correrSemanas(s, semanas) { if (!s || !semanas) return s; const d = new Date(String(s).slice(0, 19)); d.setDate(d.getDate() + 7 * semanas);
+  const z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; }
+const SEMANAS_DEMO = (base => Math.max(0, Math.floor((Date.now() - new Date(base).getTime()) / (7 * 864e5))))('2026-12-03T21:29:20');
 async function api(ruta, opciones = {}) {
   if (opciones.method && opciones.method !== 'GET') { const e = new Error(AVISO_DEMO); e.status = 0; throw e; }
   const r = await fetch(rutaDemo(ruta));
   if (r.status === 404 && /\/api\/clientes\//.test(ruta)) { const e = new Error('Cliente no encontrado'); e.status = 404; throw e; }
   if (/\/api\/llamada-del-dia/.test(ruta) && r.status === 404) return [];
   if (!r.ok) { const e = new Error('Error ' + r.status); e.status = r.status; throw e; }
-  return r.json();
+  const d = await r.json();
+  if (/\/api\/envios\/bandeja/.test(ruta)) { d.ahora = correrSemanas(d.ahora, SEMANAS_DEMO); d.proximos.forEach(p => { p.fecha = correrSemanas(p.fecha, SEMANAS_DEMO); }); }
+  if (/\/api\/envios\/estado/.test(ruta)) d.proximoEnvio = correrSemanas(d.proximoEnvio, SEMANAS_DEMO);
+  return d;
 }
 async function dato(clave, ruta) {
   if (!(clave in cache)) cache[clave] = await api(ruta);
@@ -297,17 +310,70 @@ const NOMBRE_DIA = { LUN: 'Lun', MAR: 'Mar', MIE: 'Mié', JUE: 'Jue', VIE: 'Vie'
 function fechaHora(s) { if (!s) return '—'; const d = new Date(s); return d.toLocaleString('es-CO', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
 function proximoTexto(s) { if (!s) return '—'; const [f, h] = String(s).split('T'); const d = new Date(f + 'T12:00:00');
   return d.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '') + ' · ' + (h || '').slice(0, 5); }
+// Fechas de la bandeja (LocalDateTime sin zona: se leen como hora local, que es la de Bogotá).
+const bjDia = s => String(s).slice(0, 10);
+const bjFecha = s => new Date(bjDia(s) + 'T12:00:00');
+function bjHora(s) { const h = String(s).split('T')[1] || '00:00'; const [hh, mm] = h.split(':').map(Number);
+  return `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'a. m.' : 'p. m.'}`; }
+function bjDiaLargo(s) { const t = bjFecha(s).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' }); return t.charAt(0).toUpperCase() + t.slice(1); }
+function bjRelativo(s, ahora) {
+  const dias = Math.round((bjFecha(s) - new Date(bjDia(ahora) + 'T12:00:00')) / 864e5);
+  return dias === 0 ? 'Hoy' : dias === 1 ? 'Mañana' : dias > 1 ? `En ${dias} días` : `Hace ${-dias} días`;
+}
+function bjCuenta(s) {
+  if (!s) return '';
+  const ms = new Date(String(s)) - new Date();
+  if (ms <= 60e3) return 'Sale en este momento';
+  const m = Math.round(ms / 60e3), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+  return 'Sale en ' + (d ? `${d} d ${h} h` : h ? `${h} h ${mm} min` : `${mm} min`);
+}
+const BJ_ESTADO = { ENVIADO: ['Enviado', 'VIGENTE'], FALLIDO: ['Falló', 'VENCIDA'], OMITIDO: ['Saltado', 'Sincompras'], PENDIENTE: ['Pendiente', 'PROXIMA'] };
+const bjChip = e => chip(BJ_ESTADO[e][0], BJ_ESTADO[e][1]);
+const envUI = { tab: 'pend', sel: null, dia: null, q: '', soloSinCorreo: false };
+
 async function envios() {
-  const [e, hist, dest] = await Promise.all([api('/api/envios/estado'), api('/api/envios/historial'), api('/api/envios/destinatarios')]);
+  clearInterval(envios.reloj);
+  const [e, b, hist] = await Promise.all([api('/api/envios/estado'), api('/api/envios/bandeja?envios=16'), api('/api/envios/historial?limite=300')]);
   const c = e.config, f = envios.borrador = { ...c, diasSemana: [...c.diasSemana], fechas: [...c.fechas], hora: String(c.hora).slice(0, 5) };
-  const enviados = hist.filter(h => h.estado === 'ENVIADO').length;
-  main().innerHTML = hero('Envíos programados', 'Los mensajes de la Llamada del día salen solos por correo, con el diseño de Green Services, en los días y la hora que usted elija. Empiece en modo prueba: todo le llega a usted.', 'Automatización') +
-    `<div class="nota alerta"><b>Versión de demostración.</b> Puede ver el calendario, los días y la vista previa del correo, pero desde esta página no se guardan cambios ni se envían correos. Eso funciona en el tablero instalado en el computador de Green Services.</div>` +
-    `<div class="kpis">
-      ${kpi('Próximo envío', c.activo ? (e.proximoEnvio ? proximoTexto(e.proximoEnvio) : 'Sin fechas') : 'Apagado', c.activo ? `${c.cantidad} clientes · hora de ${esc(e.zona.replace('America/', ''))}` : 'Active el calendario para programar')}
-      ${kpi('Modo', c.modo === 'REAL' ? 'Real' : 'Prueba', c.modo === 'REAL' ? 'Llega a los clientes' : 'Todo llega a ' + esc(c.correoPrueba || 'su correo de prueba'))}
-      ${kpi('Clientes con correo', e.clientesConCorreo, 'Sin correo no se les envía')}
-      ${kpi('Correos enviados', enviados, `De los últimos ${hist.length} registros`)}
+  const real = c.modo === 'REAL';
+  const hace30 = Date.now() - 30 * 864e5;
+  const h30 = hist.filter(h => new Date(h.fecha).getTime() >= hace30);
+  const cuenta = k => h30.filter(h => h.estado === k).length;
+  const pend = b.proximos.map(p => ({ ...p, clave: `p:${p.envio}:${p.clienteId}`, estado: 'PENDIENTE' }));
+  const histItems = hist.map(h => ({ ...h, clave: 'h:' + h.id, clienteId: h.cliente_id }));
+  const nombres = Object.fromEntries(b.clientes.map(x => [x.clienteId, x.nombre]));
+  const pausados = b.pausas.filter(p => !p.fecha), saltos = b.pausas.filter(p => p.fecha);
+  const primero = pend[0];
+  const hoyTxt = bjDia(b.ahora);
+
+  main().innerHTML = hero('Envíos programados', 'Vea qué correos van a salir, cuándo y a quién; revise cómo quedó cada uno y lo que ya se envió. Puede adelantar, saltar o pausar a un cliente con un clic.', 'Automatización') +
+    `<div class="nota alerta"><b>Versión de demostración.</b> Puede ver la bandeja, el calendario con sus días y hora, y cómo le llega el correo a cada cliente. Desde esta página no se guardan cambios ni se envían correos: eso funciona en el tablero instalado en el computador de Green Services.</div>` +
+    `<div class="modo-banda ${real ? 'real' : 'prueba'}">
+      <span class="modo-ico">${ico(real ? 'alert' : 'shield')}</span>
+      <div><b>${real ? 'Modo REAL: los correos llegan de verdad a los clientes.' : 'Modo PRUEBA: todos los correos le llegan a usted.'}</b>
+        <span>${real ? `Solo a los ${e.clientesConCorreo} clientes que tienen correo registrado.` : `Van a ${esc(c.correoPrueba || '(falta su correo de prueba)')}, con un aviso de prueba arriba.`}
+        ${c.activo ? ' El envío automático está encendido.' : ' El envío automático está apagado.'}</span></div>
+      <button class="${real ? '' : 'sec'}" id="eCambiarModo">${ico(real ? 'shield' : 'send')}${real ? 'Pasar a modo prueba' : 'Pasar a modo real'}</button>
+    </div>
+    <div class="kpis">
+      ${kpi('Próximo envío', c.activo ? (primero ? `${bjRelativo(primero.fecha, b.ahora)} · ${bjHora(primero.fecha)}` : (e.proximoEnvio ? proximoTexto(e.proximoEnvio) : 'Sin fechas')) : 'Apagado',
+        c.activo ? `<span id="eCuenta">${primero ? bjCuenta(primero.fecha) : ''}</span>` : 'Encienda el calendario para programar')}
+      ${kpi('En cola', pend.length, c.activo ? `Correos pendientes en los próximos ${new Set(pend.map(p => p.envio)).size} envíos` : 'Con el calendario apagado no sale nada')}
+      ${kpi('Enviados (30 días)', cuenta('ENVIADO'), `${h30.filter(h => h.estado === 'ENVIADO' && h.modo === 'REAL').length} reales · ${h30.filter(h => h.estado === 'ENVIADO' && h.modo !== 'REAL').length} de prueba`)}
+      ${kpi('Fallidos (30 días)', cuenta('FALLIDO'), cuenta('FALLIDO') ? 'Puede reintentarlos desde la bandeja' : 'Ninguno, todo bien')}
+      ${kpi('Saltados o pausados', pausados.length + saltos.length, `${pausados.length} pausados · ${b.sinCorreo} clientes sin correo`)}
+    </div>
+    <div class="tarjeta"><div class="cab-tarjeta"><div><h2>Próximos 14 días</h2><p class="sub">Cuántos correos salen cada día. Toque un día para ver solo esos.</p></div>
+      ${envUI.dia ? `<button class="sec" data-dia-filtro="">Ver todos los días</button>` : ''}</div>
+      <div class="tira-dias" id="eTira"></div></div>
+    <div class="tarjeta bandeja-tarjeta">
+      <div class="cab-tarjeta"><div><h2>Bandeja de correos</h2><p class="sub">Lo que va a salir y lo que ya salió. Toque un correo para verlo tal como le llega al cliente.</p></div>
+        <label class="buscador-bandeja">${ico('search')}<input id="eBuscar" placeholder="Buscar cliente, asunto o correo" value="${esc(envUI.q)}"></label></div>
+      <div class="pestanas" id="eTabs"></div>
+      <div class="bandeja">
+        <div class="bandeja-lista" id="eLista"></div>
+        <div class="bandeja-vista" id="eVista"></div>
+      </div>
     </div>
     <div class="grid2b">
       <div class="tarjeta"><h2>Calendario</h2><p class="sub">Escoja los días de la semana, o fechas puntuales, en que quiere que salgan los correos.</p>
@@ -317,67 +383,208 @@ async function envios() {
           <div class="filtros" style="margin:8px 0 0"><input type="date" id="eFecha"><button class="sec" id="eAgregar">Agregar fecha</button></div></div>
         <div class="filtros">
           <label>Hora<input type="time" id="eHora" value="${esc(f.hora)}"></label>
-          <label>Clientes por envío<input type="number" min="1" max="50" id="eCant" value="${c.cantidad}"></label></div>
+          <label>Clientes por envío<input type="number" min="1" max="50" id="eCant" value="${c.cantidad}"></label>
+          <label title="Así el mismo cliente no recibe un correo en cada envío. 0 = sin límite.">No repetir cliente por (días)<input type="number" min="0" max="90" id="eNoRep" value="${c.noRepetirDias ?? 7}"></label></div>
         <div class="campo"><div class="t">Modo</div>
-          <label class="opcion"><input type="radio" name="eModo" value="PRUEBA" ${c.modo !== 'REAL' ? 'checked' : ''}> <b>Prueba</b>: todos los correos le llegan a usted, con un aviso de prueba.</label>
-          <label class="opcion"><input type="radio" name="eModo" value="REAL" ${c.modo === 'REAL' ? 'checked' : ''}> <b>Real</b>: cada cliente recibe su correo (solo los que tienen correo registrado).</label>
+          <label class="opcion"><input type="radio" name="eModo" value="PRUEBA" ${!real ? 'checked' : ''}> <b>Prueba</b>: todos los correos le llegan a usted, con un aviso de prueba.</label>
+          <label class="opcion"><input type="radio" name="eModo" value="REAL" ${real ? 'checked' : ''}> <b>Real</b>: cada cliente recibe su correo (solo los que tienen correo registrado).</label>
           <label style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--suave);font-weight:600;margin-top:10px">Su correo para las pruebas<input type="email" id="eCorreo" placeholder="usted@empresa.com" value="${esc(c.correoPrueba || '')}"></label></div>
         <button id="eGuardar">${ico('check')}Guardar calendario</button>
       </div>
       <div>
-        <div class="tarjeta"><h2>Enviar ahora</h2><p class="sub">Manda ya los correos de los ${c.cantidad} clientes de la Llamada del día, sin esperar al calendario.</p>
-          <button id="eEnviar">${ico('send')}Enviar los correos del día (${c.modo === 'REAL' ? 'real' : 'prueba'})</button>
+        <div class="tarjeta"><h2>Enviar ahora</h2><p class="sub">Manda ya los correos de hoy (hasta ${c.cantidad} clientes), sin esperar al calendario. Respeta las pausas y la regla de no repetir.</p>
+          <button id="eEnviar" ${e.smtpConfigurado ? '' : 'disabled title="Falta configurar el correo de salida"'}>${ico('send')}Enviar los correos de hoy (${real ? 'real' : 'prueba'})</button>
           <div id="eRes"></div></div>
-        <div class="tarjeta"><h2>Vista previa del correo</h2><p class="sub">Así lo ve el cliente en Gmail, Outlook o el celular.</p>
-          <div class="filtros"><label>Cliente<select id="ePrev">${dest.map(d => `<option value="${d.posicion}">${d.posicion}. ${esc(d.nombre)} · ${esc(d.razon)}</option>`).join('')}</select></label></div>
-          <iframe class="vista-correo" id="eFrame" src="datos/correo/1.html" title="Vista previa del correo"></iframe></div>
+        <div class="tarjeta"><h2>Clientes pausados</h2><p class="sub">No reciben correos automáticos hasta que los reanude. Los saltos puntuales solo quitan un día.</p>
+          <div class="pausas" id="ePausas"></div></div>
       </div>
     </div>
-    <div class="tarjeta"><h2>Correo de cada cliente</h2><p class="sub">Los datos del reto no traen correos. Escríbalos aquí para que el envío real les llegue; se guardan aunque se recarguen los datos.</p>
-      ${tabla([{ t: 'Cliente', f: d => `<b>${d.posicion}. ${esc(d.clienteId)}</b><br><span class="sub">${esc(d.nombre)}</span>` },
-        { t: 'Razón', f: d => chip(d.razon, CHIP_RAZON[d.razon]) },
-        { t: 'Correo de contacto', f: d => `<div class="fila-correo"><input type="email" data-correo="${esc(d.clienteId)}" value="${esc(d.correo || '')}" placeholder="contacto@cliente.com"><button class="sec" data-guardar="${esc(d.clienteId)}">Guardar</button></div>` }], dest)}</div>
-    <div class="tarjeta"><h2>Historial de envíos</h2><p class="sub">Cada correo intentado, con su resultado.</p>
-      ${tabla([{ t: 'Fecha', f: h => fechaHora(h.fecha) }, { t: 'Origen', f: h => h.origen === 'PROGRAMADO' ? 'Calendario' : 'Manual' },
-        { t: 'Modo', f: h => h.modo === 'REAL' ? chip('Real', 'Frecuente') : chip('Prueba', 'Sincompras') }, { t: 'Cliente', k: 'cliente_id' },
-        { t: 'Para', f: h => esc(h.destinatario || '—') }, { t: 'Asunto', k: 'asunto' },
-        { t: 'Estado', f: h => chip({ ENVIADO: 'Enviado', FALLIDO: 'Falló', OMITIDO: 'Omitido' }[h.estado], { ENVIADO: 'VIGENTE', FALLIDO: 'VENCIDA', OMITIDO: 'Sincompras' }[h.estado]) },
-        { t: 'Detalle', f: h => esc(h.detalle || '') }], hist)}</div>`;
+    <div class="tarjeta"><div class="cab-tarjeta"><div><h2>Correo de cada cliente</h2><p class="sub">Los datos del reto no traen correos. Escríbalos aquí para que el envío real les llegue; se guardan aunque se recarguen los datos.</p></div>
+      <label class="interruptor chico"><input type="checkbox" id="eSoloSin" ${envUI.soloSinCorreo ? 'checked' : ''}><span></span><b>Solo los que no tienen correo (${b.sinCorreo})</b></label></div>
+      <div id="eContactos"></div></div>`;
+
+  // ---------- Tira de 14 días
+  const porDia = {}; pend.forEach(p => { (porDia[bjDia(p.fecha)] ||= []).push(p); });
+  const enviadosHoy = hist.filter(h => h.estado === 'ENVIADO' && new Date(h.fecha).toDateString() === new Date().toDateString()).length;
+  $('#eTira').innerHTML = Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(hoyTxt + 'T12:00:00'); d.setDate(d.getDate() + i);
+    const k = d.toISOString().slice(0, 10), n = (porDia[k] || []).length;
+    const sem = d.toLocaleDateString('es-CO', { weekday: 'short' }).replace('.', '');
+    return `<button class="tira-dia${n ? ' con' : ''}${envUI.dia === k ? ' activo' : ''}${i === 0 ? ' hoy' : ''}" data-dia-filtro="${n ? k : ''}" ${n ? '' : 'tabindex="-1"'}>
+      <span class="sem">${i === 0 ? 'Hoy' : esc(sem)}</span><span class="num">${d.getDate()}</span>
+      <span class="cant">${n ? `${n} ${n === 1 ? 'correo' : 'correos'}` : '—'}</span>${n ? `<span class="hora">${esc(bjHora(porDia[k][0].fecha))}</span>` : ''}
+      ${i === 0 && enviadosHoy ? `<span class="hecho">${ico('check')}${enviadosHoy} ${enviadosHoy === 1 ? 'enviado' : 'enviados'}</span>` : ''}</button>`;
+  }).join('');
+
+  // ---------- Bandeja
+  const pausaDe = id => pausados.some(p => p.clienteId === id);
+  const coincide = x => { const q = envUI.q.trim().toLowerCase(); if (!q) return true;
+    return [x.clienteId, nombres[x.clienteId] || x.nombre, x.asunto, x.destinatario].some(v => String(v || '').toLowerCase().includes(q)); };
+  const listas = {
+    pend: () => pend.filter(p => !envUI.dia || bjDia(p.fecha) === envUI.dia),
+    env: () => histItems.filter(h => h.estado === 'ENVIADO'),
+    fal: () => histItems.filter(h => h.estado === 'FALLIDO'),
+    sal: () => histItems.filter(h => h.estado === 'OMITIDO'),
+    todo: () => histItems,
+  };
+  const TABS = [['pend', 'Pendientes', 'clock'], ['env', 'Enviados', 'check'], ['fal', 'Fallidos', 'alert'], ['sal', 'Saltados', 'skip'], ['todo', 'Todo el historial', 'inbox']];
+  const fila = x => {
+    const nom = nombres[x.clienteId] || x.nombre || x.clienteId;
+    const cuando = x.estado === 'PENDIENTE' ? bjHora(x.fecha) : fechaHora(x.fecha);
+    return `<button class="correo-fila${envUI.sel === x.clave ? ' activo' : ''} e-${x.estado}" data-sel="${esc(x.clave)}">
+      <span class="avatar">${esc(iniciales(nom))}</span>
+      <span class="cuerpo"><span class="l1"><b>${esc(nom)}</b><small>${esc(x.clienteId)}</small><span class="cuando">${esc(cuando)}</span></span>
+        <span class="l2">${esc(x.asunto || '')}</span>
+        <span class="l3">${bjChip(x.estado)}${x.razon ? chip(x.razon, CHIP_RAZON[x.razon]) : ''}${x.estado === 'PENDIENTE' && pausaDe(x.clienteId) ? chip('Pausado', 'Sincompras') : ''}
+          <span class="para">${ico('mail')}${esc(x.destinatario || 'sin correo')}</span></span></span></button>`;
+  };
+  function pintarBandeja() {
+    $('#eTabs').innerHTML = TABS.map(([k, t, ic]) => `<button class="pestana${envUI.tab === k ? ' activa' : ''}" data-tab="${k}">${ico(ic)}${t}<span class="n">${listas[k]().length}</span></button>`).join('');
+    const items = listas[envUI.tab]().filter(coincide);
+    if (!items.some(x => x.clave === envUI.sel)) envUI.sel = items[0]?.clave || null;
+    let html = '';
+    if (envUI.tab === 'pend') {
+      if (!c.activo) html += `<div class="vacio">${ico('calendar')}<b>El envío automático está apagado.</b><span>Enciéndalo en Calendario para que estos correos salgan solos.</span></div>`;
+      let grupo = null;
+      for (const x of items) {
+        if (x.envio !== grupo) {
+          grupo = x.envio;
+          const n = items.filter(y => y.envio === grupo).length;
+          html += `<div class="grupo-fecha"><span class="rel">${esc(bjRelativo(x.fecha, b.ahora))}</span><b>${esc(bjDiaLargo(x.fecha))}</b><span>${esc(bjHora(x.fecha))} · ${n} ${n === 1 ? 'correo' : 'correos'}</span></div>`;
+        }
+        html += fila(x);
+      }
+      if (!items.length && c.activo) html += `<div class="vacio">${ico('inbox')}<b>No hay correos pendientes${envUI.q ? ' con esa búsqueda' : ''}.</b><span>${real && !e.clientesConCorreo ? 'En modo real solo salen a clientes con correo: regístrelos abajo.' : 'Revise el calendario, las pausas o la regla de no repetir.'}</span></div>`;
+    } else {
+      if (envUI.tab === 'sal' && saltos.length) html += saltos.map(p => `<div class="salto-fila">${ico('skip')}<span><b>${esc(p.nombre)}</b> (${esc(p.clienteId)}) no recibe el envío del ${esc(bjDiaLargo(p.fecha).toLowerCase())}</span><button class="sec chico" data-reanudar="${esc(p.clienteId)}" data-fecha="${esc(p.fecha)}">Deshacer</button></div>`).join('');
+      html += items.length ? items.map(fila).join('') : `<div class="vacio">${ico('inbox')}<b>Nada por aquí${envUI.q ? ' con esa búsqueda' : ''}.</b><span>${envUI.tab === 'fal' ? 'Ningún correo ha fallado.' : 'Todavía no hay registros.'}</span></div>`;
+    }
+    $('#eLista').innerHTML = html;
+    pintarVista([...pend, ...histItems].find(x => x.clave === envUI.sel));
+  }
+  function pintarVista(x) {
+    if (!x) { $('#eVista').innerHTML = `<div class="vacio grande">${ico('mail')}<b>Elija un correo de la lista</b><span>Aquí lo verá tal como le llega al cliente.</span></div>`; return; }
+    const nom = nombres[x.clienteId] || x.nombre || x.clienteId;
+    const esPend = x.estado === 'PENDIENTE';
+    const pausado = pausaDe(x.clienteId);
+    const datos = pend
+      ? [['Para', x.destinatario || '(sin correo registrado)'], ['Asunto', (real ? '' : '[PRUEBA] ') + x.asunto], ['Sale', `${bjDiaLargo(x.fecha)} · ${bjHora(x.fecha)} (${bjRelativo(x.fecha, b.ahora).toLowerCase()})`], ['Por qué', `${x.razon} · ${x.oferta}`]]
+      : [['Para', x.destinatario || '(sin correo)'], ['Asunto', x.asunto], ['Fecha', fechaHora(x.fecha)], ['Origen', `${x.origen === 'PROGRAMADO' ? 'Calendario' : 'Manual'} · modo ${x.modo === 'REAL' ? 'real' : 'prueba'}`], ...(x.detalle ? [['Detalle', x.detalle]] : [])];
+    $('#eVista').innerHTML = `<div class="vista-cab">
+        <div class="vista-titulo"><span class="avatar">${esc(iniciales(nom))}</span><div><b>${esc(nom)}</b><small>${esc(x.clienteId)}</small></div>${bjChip(x.estado)}</div>
+        <dl class="vista-datos">${datos.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+        <div class="vista-acciones">
+          <button data-accion="enviar" ${e.smtpConfigurado ? '' : 'disabled title="Falta configurar el correo de salida"'}>${ico('send')}${esPend ? 'Enviar ya' : x.estado === 'ENVIADO' ? 'Enviar de nuevo' : 'Reintentar'}</button>
+          ${esPend ? `<button class="sec" data-accion="saltar">${ico('skip')}Saltar este envío</button>` : ''}
+          <button class="sec" data-accion="${pausado ? 'reanudar' : 'pausar'}">${ico(pausado ? 'play' : 'pause')}${pausado ? 'Reanudar cliente' : 'Pausar cliente'}</button>
+          <a class="boton sec" href="#ficha/${encodeURIComponent(x.clienteId)}">${ico('user')}Ficha</a>
+        </div>
+        ${esPend ? '' : '<p class="sub nota-canal">La vista muestra el correo como se generaría hoy para este cliente.</p>'}
+      </div>
+      <iframe class="vista-correo" src="datos/correo/${encodeURIComponent(x.clienteId)}.html" title="Vista previa del correo"></iframe>`;
+    $('#eVista').dataset.cliente = x.clienteId;
+    $('#eVista').dataset.fecha = esPend ? bjDia(x.fecha) : '';
+  }
+  pintarBandeja();
+
+  // ---------- Pausas y contactos
+  $('#ePausas').innerHTML = pausados.length ? pausados.map(p => `<div class="salto-fila">${ico('pause')}<span><b>${esc(p.nombre)}</b> (${esc(p.clienteId)})${p.motivo ? ` · ${esc(p.motivo)}` : ''}</span><button class="sec chico" data-reanudar="${esc(p.clienteId)}">Reanudar</button></div>`).join('')
+    : '<span class="sub">Ninguno. Use «Pausar cliente» en la bandeja.</span>';
+  const pintarContactos = () => {
+    const filas = b.clientes.filter(x => !envUI.soloSinCorreo || !x.correo);
+    $('#eContactos').innerHTML = tabla([{ t: 'Cliente', f: d => `<b>${esc(d.clienteId)}</b><br><span class="sub">${esc(d.nombre)}</span>` },
+      { t: 'Razón', f: d => chip(d.razon, CHIP_RAZON[d.razon]) },
+      { t: 'Estado', f: d => d.pausado ? chip('Pausado', 'Sincompras') : d.correo ? chip('Con correo', 'VIGENTE') : chip('Sin correo', 'PROXIMA') },
+      { t: 'Correo de contacto', f: d => `<div class="fila-correo"><input type="email" data-correo="${esc(d.clienteId)}" value="${esc(d.correo || '')}" placeholder="contacto@cliente.com"><button class="sec" data-guardar="${esc(d.clienteId)}">Guardar</button></div>` }], filas);
+  };
+  pintarContactos();
+
   const pintarFechas = () => { $('#eFechas').innerHTML = f.fechas.length ? f.fechas.map(x => `<span class="chip Ocasional">${fecha(x)} <a href="#" data-quitar="${x}" title="Quitar">×</a></span>`).join('') : '<span class="sub">Ninguna</span>'; };
   pintarFechas();
   const leer = () => ({ activo: $('#eAct').checked, modo: document.querySelector('[name=eModo]:checked').value, correoPrueba: $('#eCorreo').value.trim() || null,
-    diasSemana: f.diasSemana, fechas: f.fechas, hora: $('#eHora').value || '08:00', cantidad: +$('#eCant').value || 5 });
+    diasSemana: f.diasSemana, fechas: f.fechas, hora: $('#eHora').value || '08:00', cantidad: +$('#eCant').value || 5,
+    noRepetirDias: Math.max(0, Math.min(90, parseInt($('#eNoRep').value, 10) || 0)) });
+  const guardarConfig = async (body, msg) => { await api('/api/envios/config', { method: 'PUT', body: JSON.stringify(body) }); toast(msg); envios(); };
+  const mostrarResultado = r => `<b>${r.enviados} enviados</b> · ${r.omitidos} sin correo · ${r.fallidos} fallidos`;
+
   main().onclick = async ev => {
-    const d = ev.target.closest('[data-dia]');
+    const t = ev.target;
+    const d = t.closest('[data-dia]');
     if (d) { const k = d.dataset.dia; f.diasSemana = f.diasSemana.includes(k) ? f.diasSemana.filter(x => x !== k) : [...f.diasSemana, k]; d.classList.toggle('activo'); return; }
-    const q = ev.target.closest('[data-quitar]');
+    const q = t.closest('[data-quitar]');
     if (q) { ev.preventDefault(); f.fechas = f.fechas.filter(x => x !== q.dataset.quitar); pintarFechas(); return; }
-    const g = ev.target.closest('[data-guardar]');
+    const tab = t.closest('[data-tab]');
+    if (tab) { envUI.tab = tab.dataset.tab; envUI.sel = null; pintarBandeja(); return; }
+    const df = t.closest('[data-dia-filtro]');
+    if (df) { if (!df.dataset.diaFiltro && df.classList.contains('tira-dia')) return; envUI.dia = envUI.dia === df.dataset.diaFiltro ? null : (df.dataset.diaFiltro || null); envUI.tab = 'pend'; envUI.sel = null; envios(); return; }
+    const sel = t.closest('[data-sel]');
+    if (sel) { envUI.sel = sel.dataset.sel; main().querySelectorAll('.correo-fila.activo').forEach(x => x.classList.remove('activo')); sel.classList.add('activo');
+      pintarVista([...pend, ...histItems].find(x => x.clave === envUI.sel));
+      if (window.innerWidth < 1200) $('#eVista').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    const re = t.closest('[data-reanudar]');
+    if (re) {
+      const fe = re.dataset.fecha;
+      try { await api(`/api/envios/pausas?cliente=${encodeURIComponent(re.dataset.reanudar)}${fe ? '&fecha=' + fe : ''}`, { method: 'DELETE' });
+        toast(fe ? 'Listo, vuelve a entrar en ese envío.' : `${re.dataset.reanudar} vuelve a recibir correos.`); envios(); } catch (err) { toast(err.message, 7000); }
+      return;
+    }
+    const ac = t.closest('[data-accion]');
+    if (ac) {
+      const id = $('#eVista').dataset.cliente, dia = $('#eVista').dataset.fecha, nom = nombres[id] || id;
+      try {
+        if (ac.dataset.accion === 'enviar') {
+          if (real && !confirm(`Se enviará un correo REAL a ${nom}. ¿Enviar ahora?`)) return;
+          ac.disabled = true;
+          const r = await api('/api/envios/enviar-uno', { method: 'POST', body: JSON.stringify({ clienteId: id, confirmarReal: real }) });
+          toast(r.enviados ? `Correo de ${nom} enviado${real ? '' : ' (a su correo de prueba)'}.` : r.detalle.join(' '), 7000); envUI.sel = null; envios();
+        } else if (ac.dataset.accion === 'saltar') {
+          await api('/api/envios/pausas', { method: 'POST', body: JSON.stringify({ clienteId: id, fecha: dia, motivo: 'Saltado desde la bandeja' }) });
+          toast(`${nom} no recibe el envío del ${bjDiaLargo(dia).toLowerCase()}. Entra el siguiente de la lista.`, 6000); envUI.sel = null; envios();
+        } else if (ac.dataset.accion === 'pausar') {
+          const motivo = prompt(`¿Por qué pausa a ${nom}? (opcional)`, '');
+          if (motivo === null) return;
+          await api('/api/envios/pausas', { method: 'POST', body: JSON.stringify({ clienteId: id, fecha: null, motivo }) });
+          toast(`${nom} queda pausado: no recibe correos automáticos hasta que lo reanude.`, 6000); envUI.sel = null; envios();
+        } else if (ac.dataset.accion === 'reanudar') {
+          await api(`/api/envios/pausas?cliente=${encodeURIComponent(id)}`, { method: 'DELETE' });
+          toast(`${nom} vuelve a recibir correos.`); envios();
+        }
+      } catch (err) { toast(err.message, 8000); ac.disabled = false; }
+      return;
+    }
+    const g = t.closest('[data-guardar]');
     if (g) {
       const id = g.dataset.guardar, correo = main().querySelector(`[data-correo="${id}"]`).value.trim();
       try { await api('/api/envios/contactos/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ correo: correo || null }) }); toast(correo ? `Correo de ${id} guardado.` : `Correo de ${id} borrado.`); }
       catch (err) { toast(err.message, 7000); }
     }
   };
+  $('#eBuscar').oninput = ev => { envUI.q = ev.target.value; clearTimeout(envios.tBuscar); envios.tBuscar = setTimeout(pintarBandeja, 150); };
+  $('#eSoloSin').onchange = ev => { envUI.soloSinCorreo = ev.target.checked; pintarContactos(); };
   $('#eAgregar').onclick = () => { const v = $('#eFecha').value; if (v && !f.fechas.includes(v)) { f.fechas = [...f.fechas, v].sort(); pintarFechas(); } };
   $('#eAct').onchange = ev => { ev.target.parentElement.querySelector('b').textContent = 'Envío automático ' + (ev.target.checked ? 'encendido' : 'apagado'); };
-  $('#ePrev').onchange = ev => { $('#eFrame').src = 'datos/correo/' + ev.target.value + '.html'; };
   $('#eGuardar').onclick = async () => {
     const body = leer();
-    if (false && !confirm('El modo REAL con envío automático manda correos a los clientes en las fechas programadas. ¿Continuar?')) return;
-    try { await api('/api/envios/config', { method: 'PUT', body: JSON.stringify(body) }); toast('Calendario guardado.'); envios(); }
-    catch (err) { toast(err.message, 7000); }
+    if (body.modo === 'REAL' && body.activo && !confirm('El modo REAL con envío automático manda correos a los clientes en las fechas programadas. ¿Continuar?')) return;
+    try { await guardarConfig(body, 'Calendario guardado.'); } catch (err) { toast(err.message, 8000); }
+  };
+  $('#eCambiarModo').onclick = async () => {
+    const body = { ...leer(), activo: c.activo, diasSemana: c.diasSemana, fechas: c.fechas, hora: String(c.hora).slice(0, 5), cantidad: c.cantidad, noRepetirDias: c.noRepetirDias ?? 7,
+      correoPrueba: c.correoPrueba, modo: real ? 'PRUEBA' : 'REAL' };
+    if (!real && !confirm('En modo REAL los correos llegan de verdad a los clientes que tienen correo registrado. ¿Pasar a modo real?')) return;
+    try { await guardarConfig(body, real ? 'Listo: modo prueba. Todo le llegará a usted.' : 'Modo real activado.'); } catch (err) { toast(err.message, 8000); }
   };
   $('#eEnviar').onclick = async ev => {
-    const real = c.modo === 'REAL';
-    if (false && !confirm(`Se enviarán correos REALES a los clientes del día que tengan correo registrado. ¿Enviar ahora?`)) return;
+    if (real && !confirm(`Se enviarán correos REALES a los clientes de hoy que tengan correo registrado. ¿Enviar ahora?`)) return;
     ev.target.disabled = true;
     try {
       const r = await api('/api/envios/enviar', { method: 'POST', body: JSON.stringify({ confirmarReal: real }) });
-      $('#eRes').innerHTML = `<div class="nota" style="margin:14px 0 0"><b>${r.enviados} enviados</b> · ${r.omitidos} sin correo · ${r.fallidos} fallidos<br><span class="sub">${r.detalle.map(esc).join('<br>')}</span></div>`;
+      $('#eRes').innerHTML = `<div class="nota" style="margin:14px 0 0">${mostrarResultado(r)}<br><span class="sub">${r.detalle.map(esc).join('<br>') || 'No había clientes disponibles hoy (pausados, contactados hace poco o sin correo).'}</span></div>`;
       toast('Envío terminado.');
-    } catch (err) { toast(err.message, 7000); } finally { ev.target.disabled = false; }
+    } catch (err) { toast(err.message, 8000); } finally { ev.target.disabled = false; }
   };
+  // Cuenta regresiva del próximo envío (se apaga sola al salir de la sección).
+  if (primero && c.activo) envios.reloj = setInterval(() => { const el = $('#eCuenta'); if (!el) return clearInterval(envios.reloj); el.textContent = bjCuenta(primero.fecha); }, 30e3);
 }
 
 // ------------------------------------------------------------------ RESUMEN
